@@ -4749,6 +4749,17 @@ final class SettingsStore: ObservableObject {
             CPUArchitecture.isAppleSilicon ? .parakeetTDT : .whisperBase
         }
 
+        /// Pair used by the recording-overlay shortcut: fastest English transcription and
+        /// higher-accuracy multilingual transcription (including Japanese).
+        var recordingShortcutToggleTarget: SpeechModel {
+            switch self {
+            case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
+                return .parakeetTDTv2
+            default:
+                return .nemotronOffline
+            }
+        }
+
         // MARK: - UI Card Metadata
 
         /// Human-readable marketing name for the card UI

@@ -73,6 +73,9 @@ final class NotchOverlayManager {
     /// Track if bottom overlay is visible
     private(set) var isBottomOverlayVisible: Bool = false
     var isOverlayVisible: Bool { self.state == .visible }
+    var isRecordingOverlayPresented: Bool {
+        self.isBottomOverlayVisible || self.state == .showing || self.state == .visible
+    }
 
     // Callbacks for command output interaction
     var onCommandOutputDismiss: (() -> Void)?
