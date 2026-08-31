@@ -2621,6 +2621,28 @@ final class HotkeyShortcutTests: XCTestCase {
         XCTAssertFalse(GlobalHotkeyManager.sessionIsLocked(sessionInfo: [:]))
     }
 
+    func testSpeechModelSwitchShortcutMatchesOnlyOptionSpace() {
+        XCTAssertTrue(GlobalHotkeyManager.matchesSpeechModelSwitchShortcut(keyCode: 49, modifiers: .option))
+        XCTAssertFalse(GlobalHotkeyManager.matchesSpeechModelSwitchShortcut(keyCode: 49, modifiers: []))
+        XCTAssertFalse(GlobalHotkeyManager.matchesSpeechModelSwitchShortcut(keyCode: 49, modifiers: [.option, .shift]))
+        XCTAssertFalse(GlobalHotkeyManager.matchesSpeechModelSwitchShortcut(keyCode: 36, modifiers: .option))
+    }
+
+    func testSpeechModelSwitchShortcutTogglesEnglishAndJapaneseModels() {
+        XCTAssertEqual(
+            SettingsStore.SpeechModel.parakeetTDTv2.recordingShortcutToggleTarget,
+            .nemotronOffline
+        )
+        XCTAssertEqual(
+            SettingsStore.SpeechModel.nemotronOffline.recordingShortcutToggleTarget,
+            .parakeetTDTv2
+        )
+        XCTAssertEqual(
+            SettingsStore.SpeechModel.nemotronStreaming.recordingShortcutToggleTarget,
+            .parakeetTDTv2
+        )
+    }
+
     @MainActor
     func testBottomOverlayRapidStopStartStopDoesNotDropFinalHide() async {
         let previous = SettingsStore.shared.overlayClosingAnimationEnabled

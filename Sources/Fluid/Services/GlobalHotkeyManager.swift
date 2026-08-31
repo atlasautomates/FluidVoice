@@ -317,6 +317,7 @@ final class GlobalHotkeyManager: NSObject {
     private var meetingRecordingCallback: (() -> Void)?
     private var meetingShortcutPressedKey: UInt16?
     private var pasteLastTranscriptionCallback: (() -> Void)?
+    private var speechModelSwitchCallback: (() -> Void)?
     private var hotkeyMode: HotkeyActivationMode = SettingsStore.shared.hotkeyMode
     private let automaticTapThresholdSeconds: TimeInterval = 0.4
     private var holdToMuteKeyState = HoldToMuteKeyState()
@@ -556,7 +557,8 @@ final class GlobalHotkeyManager: NSObject {
         isRewriteRecordingProvider: (() -> Bool)? = nil,
         isShortcutCaptureActiveProvider: (() -> Bool)? = nil,
         shortcutCaptureHandler: ((NSEvent) -> NSEvent?)? = nil,
-        isSessionLockedProvider: @escaping () -> Bool = { GlobalHotkeyManager.currentSessionIsLocked() }
+        isSessionLockedProvider: @escaping () -> Bool = { GlobalHotkeyManager.currentSessionIsLocked() },
+        speechModelSwitchCallback: (() -> Void)? = nil
     ) {
         self.asrService = asrService
         self.primaryShortcuts = primaryShortcuts
@@ -581,6 +583,7 @@ final class GlobalHotkeyManager: NSObject {
         self.isShortcutCaptureActiveProvider = isShortcutCaptureActiveProvider
         self.shortcutCaptureHandler = shortcutCaptureHandler
         self.isSessionLockedProvider = isSessionLockedProvider
+        self.speechModelSwitchCallback = speechModelSwitchCallback
         super.init()
         NotificationCenter.default.addObserver(
             self,
@@ -1184,6 +1187,13 @@ final class GlobalHotkeyManager: NSObject {
         self.otherKeyPressedDuringModifier = true
     }
 
+    static func matchesSpeechModelSwitchShortcut(
+        keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags
+    ) -> Bool {
+        keyCode == 49 && modifiers.intersection(HotkeyShortcut.relevantModifierMask) == .option
+    }
+
     private func mouseButton(from event: CGEvent) -> Int {
         Int(event.getIntegerValueField(.mouseEventButtonNumber))
     }
@@ -1287,6 +1297,22 @@ final class GlobalHotkeyManager: NSObject {
 
         switch type {
         case .keyDown:
+            // Option-Space mirrors the user's EN/JA input-source shortcut. Keep the event flowing
+            // to macOS so one chord can switch both the keyboard input source and voice engine.
+            if Self.matchesSpeechModelSwitchShortcut(keyCode: keyCode, modifiers: eventModifiers),
+               !isAutorepeat,
+               self.asrService.isRunningOrStarting,
+               NotchOverlayManager.shared.isRecordingOverlayPresented
+            {
+                DebugLogger.shared.info(
+                    "Speech model switch shortcut pressed while recording overlay is open",
+                    source: "GlobalHotkeyManager"
+                )
+                self.markOtherInputDuringModifierOnly()
+                self.speechModelSwitchCallback?()
+                return Unmanaged.passUnretained(event)
+            }
+
             // A fresh down proves the previous same-key release was missed. Do not let its
             // stale ownership turn ordinary typing into a shortcut on the next key-up.
             if self.hotkeyMode == .toggle,

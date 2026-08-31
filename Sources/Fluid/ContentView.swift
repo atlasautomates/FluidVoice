@@ -5006,6 +5006,38 @@ struct ContentView: View {
 
     // MARK: - Model Management
 
+    private func switchSpeechModelFromShortcut() {
+        let currentModel = self.settings.selectedSpeechModel
+        let nextModel = currentModel.recordingShortcutToggleTarget
+        guard nextModel != currentModel else { return }
+
+        DebugLogger.shared.info(
+            "Switching speech model from '\(currentModel.displayName)' to '\(nextModel.displayName)'",
+            source: "ContentView"
+        )
+        self.settings.selectedSpeechModel = nextModel
+        self.asr.resetTranscriptionProvider()
+
+        // Audio capture keeps filling the session buffer while the replacement provider loads.
+        // If recording stops first, ASRService.stop() awaits the same readiness task before it
+        // transcribes the full buffer with the newly selected model.
+        Task {
+            do {
+                try await self.asr.ensureAsrReady()
+            } catch is CancellationError {
+                DebugLogger.shared.info(
+                    "Speech model shortcut switch cancelled: \(nextModel.displayName)",
+                    source: "ContentView"
+                )
+            } catch {
+                DebugLogger.shared.error(
+                    "Speech model shortcut switch failed for \(nextModel.displayName): \(error.localizedDescription)",
+                    source: "ContentView"
+                )
+            }
+        }
+    }
+
     private func addNewModel() {
         guard !self.newModelName.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty else { return }
 
@@ -5272,6 +5304,9 @@ struct ContentView: View {
             },
             shortcutCaptureHandler: {
                 self.handleShortcutCaptureEvent($0)
+            },
+            speechModelSwitchCallback: {
+                self.switchSpeechModelFromShortcut()
             }
         )
         self.hotkeyManager?.registerDebugToggleTriggerIfEnabled()
