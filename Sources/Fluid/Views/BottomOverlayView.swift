@@ -1953,7 +1953,7 @@ private struct DynamicPreviewHeightPreferenceKey: PreferenceKey {
 
 struct BottomOverlayView: View {
     @ObservedObject private var contentState = NotchContentState.shared
-    @ObservedObject private var appServices = AppServices.shared
+    @ObservedObject private var asr = AppServices.shared.asr
     @ObservedObject private var activeAppMonitor = ActiveAppMonitor.shared
     @ObservedObject private var historyStore = TranscriptionHistoryStore.shared
     @ObservedObject private var settings = SettingsStore.shared
@@ -2124,6 +2124,58 @@ struct BottomOverlayView: View {
         case .edit, .rewrite, .write: return "Edit"
         case .command: return "Command"
         }
+    }
+
+    private var overlayCaption: OverlayEngineCaption {
+        overlayEngineCaption(
+            mode: self.contentState.mode,
+            speechModel: self.settings.selectedSpeechModel,
+            isAsrReady: self.asr.isAsrReady,
+            isLoadingModel: self.asr.isLoadingModel,
+            isDownloadingModel: self.asr.isDownloadingModel
+        )
+    }
+
+    /// Small/medium overlay width is otherwise a fixed `containerWidth`. The
+    /// loading caption is wider than the old "Dictate" word; without growing,
+    /// the centered row overflows and the Drive grid paints over the app icon.
+    private var overlayFittedWidth: CGFloat {
+        if self.layout.usesFixedCanvas {
+            return self.layout.overlayWidth
+        }
+        guard self.layout.showsModeLabel else {
+            return self.layout.containerWidth
+        }
+        return max(self.layout.containerWidth, self.waveformRowFittedWidth)
+    }
+
+    private var waveformRowFittedWidth: CGFloat {
+        let spacing = self.layout.hPadding / 1.5
+        return self.layout.hPadding * 2
+            + self.layout.iconSize
+            + spacing
+            + self.layout.waveformWidth
+            + spacing
+            + self.captionSlotFittedWidth
+    }
+
+    private var captionSlotFittedWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: self.layout.modeFontSize, weight: .semibold)
+        let textWidth = (self.overlayCaption.displayText as NSString)
+            .size(withAttributes: [.font: font]).width
+        var width = textWidth
+        if case .loading = self.overlayCaption {
+            width += TwentyFirstDriveLoadingState.gridAndGapWidth
+        }
+        if self.showsSpokenSendIndicator {
+            switch self.overlayCaption {
+            case .ready, .modeWord:
+                width += 5 + self.spokenSendIndicatorSize
+            case .loading:
+                break
+            }
+        }
+        return ceil(width)
     }
 
     private var displayedAppIcon: NSImage? {
@@ -2999,91 +3051,23 @@ struct BottomOverlayView: View {
                     }
                 }
 
-                // Waveform + Mode label row
-                HStack(spacing: self.isPillSize ? 4 : self.layout.hPadding / 1.5) {
-                    // Target app icon (the app where text will be typed)
-                    let appIcon = self.displayedAppIcon
-                    let showModelLoading = self.layout.showsModeLabel && !self.appServices.asr.isAsrReady &&
-                        (self.appServices.asr.isLoadingModel || self.appServices.asr.isDownloadingModel)
-                    VStack(spacing: 2) {
-                        if showModelLoading {
-                            ProgressView()
-                                .controlSize(.mini)
-                        }
-                        if let appIcon = appIcon {
-                            Image(nsImage: appIcon)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: self.layout.iconSize, height: self.layout.iconSize)
-                                .clipShape(RoundedRectangle(cornerRadius: self.layout.iconSize / 4))
-                        } else if !self.layout.showsModeLabel {
-                            Circle()
-                                .fill(self.modeColor.opacity(0.9))
-                                .frame(width: max(self.layout.iconSize * 0.45, 7), height: max(self.layout.iconSize * 0.45, 7))
-                        }
-                    }
-                    .frame(width: self.layout.iconSize, height: self.layout.iconSize)
-                    .opacity((appIcon != nil || showModelLoading || !self.layout.showsModeLabel) ? 1 : 0)
-
-                    // Waveform visualization
+                RecordingOverlayWaveformRow(
+                    layout: self.layout,
+                    modeColor: self.modeColor,
+                    appIcon: self.displayedAppIcon,
+                    caption: self.layout.showsModeLabel ? self.overlayCaption : nil,
+                    spokenSendState: self.showsSpokenSendIndicator
+                        ? self.contentState.spokenSendIndicatorState
+                        : .hidden,
+                    spokenSendCountdownID: self.contentState.spokenSendCountdownID,
+                    spokenSendSize: self.spokenSendIndicatorSize,
+                    reduceMotion: self.reduceMotion
+                ) {
                     BottomWaveformView(
                         color: self.modeColor,
                         layout: self.layout,
                         visibleBarCount: self.isPillSize && self.showsSpokenSendIndicator ? 6 : nil
                     )
-                    .frame(
-                        width: self.isPillSize && self.showsSpokenSendIndicator
-                            ? 32
-                            : self.layout.waveformWidth,
-                        height: self.layout.waveformHeight
-                    )
-
-                    if self.isPillSize, self.showsSpokenSendIndicator {
-                        SpokenSendIndicatorView(
-                            state: self.contentState.spokenSendIndicatorState,
-                            color: self.modeColor,
-                            size: 14
-                        )
-                        .id(self.contentState.spokenSendCountdownID)
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
-                    }
-
-                    // Mode label + model load hint
-                    if self.layout.showsModeLabel {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
-                                Text(self.modeLabel)
-                                    .font(.system(size: self.layout.modeFontSize, weight: .semibold))
-                                    .foregroundStyle(self.modeColor)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-
-                                if self.showsSpokenSendIndicator {
-                                    SpokenSendIndicatorView(
-                                        state: self.contentState.spokenSendIndicatorState,
-                                        color: self.modeColor,
-                                        size: self.spokenSendIndicatorSize
-                                    )
-                                    .id(self.contentState.spokenSendCountdownID)
-                                    .transition(.scale(scale: 0.8).combined(with: .opacity))
-                                }
-                            }
-
-                            if !self.appServices.asr.isAsrReady &&
-                                (self.appServices.asr.isLoadingModel || self.appServices.asr.isDownloadingModel)
-                                && self.settings.overlaySize != .small
-                            {
-                                Text("Loading model…")
-                                    .font(.system(size: max(self.layout.modeFontSize - 2, 9), weight: .medium))
-                                    .foregroundStyle(.orange.opacity(0.85))
-                                    .lineLimit(1)
-                            }
-                        }
-                        .animation(
-                            self.reduceMotion ? nil : .easeOut(duration: 0.14),
-                            value: self.contentState.spokenSendIndicatorState
-                        )
-                    }
                 }
             }
             .padding(.horizontal, self.layout.hPadding)
@@ -3172,7 +3156,7 @@ struct BottomOverlayView: View {
             }
         }
         .frame(
-            width: self.layout.usesFixedCanvas ? self.layout.overlayWidth : self.layout.containerWidth,
+            width: self.overlayFittedWidth,
             height: self.overlayFrameHeight,
             alignment: .top
         )
@@ -3186,6 +3170,9 @@ struct BottomOverlayView: View {
         .onChange(of: self.settings.overlaySize) { _, _ in
             self.dynamicPreviewResizeBucket = self.previewResizeBucket(for: self.currentPreviewSizingText)
             self.frozenDynamicPreviewHeight = nil
+            BottomOverlayWindowController.shared.refreshSizeForContent()
+        }
+        .onChange(of: self.overlayCaption) { _, _ in
             BottomOverlayWindowController.shared.refreshSizeForContent()
         }
         .onChange(of: self.contentState.isBottomOverlayPresented) { _, presented in
