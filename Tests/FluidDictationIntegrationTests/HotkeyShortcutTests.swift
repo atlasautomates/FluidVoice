@@ -2643,6 +2643,159 @@ final class HotkeyShortcutTests: XCTestCase {
         )
     }
 
+    func testFailedSpeechModelShortcutSwitchRestoresPreviousSelection() {
+        XCTAssertEqual(
+            SettingsStore.SpeechModel.selectionAfterFailedShortcutSwitch(
+                previous: .parakeetTDTv2,
+                attempted: .nemotronOffline,
+                currentlySelected: .nemotronOffline
+            ),
+            .parakeetTDTv2
+        )
+        XCTAssertEqual(
+            SettingsStore.SpeechModel.selectionAfterFailedShortcutSwitch(
+                previous: .nemotronOffline,
+                attempted: .parakeetTDTv2,
+                currentlySelected: .parakeetTDTv2
+            ),
+            .nemotronOffline
+        )
+    }
+
+    func testFailedSpeechModelShortcutSwitchDoesNotClobberANewerSelection() {
+        XCTAssertEqual(
+            SettingsStore.SpeechModel.selectionAfterFailedShortcutSwitch(
+                previous: .parakeetTDTv2,
+                attempted: .nemotronOffline,
+                currentlySelected: .parakeetTDTv2
+            ),
+            .parakeetTDTv2
+        )
+    }
+
+    func testOverlayEngineCaptionDictationParakeetV2ReadyShowsFamilyName() {
+        XCTAssertEqual(
+            overlayEngineCaption(
+                mode: .dictation,
+                speechModel: .parakeetTDTv2,
+                isAsrReady: true,
+                isLoadingModel: false,
+                isDownloadingModel: false
+            ),
+            .ready(familyName: "Parakeet")
+        )
+    }
+
+    func testOverlayEngineCaptionDictationNemotronOfflineLoadingShowsLoadingCopy() {
+        let caption = overlayEngineCaption(
+            mode: .dictation,
+            speechModel: .nemotronOffline,
+            isAsrReady: false,
+            isLoadingModel: true,
+            isDownloadingModel: false
+        )
+
+        XCTAssertEqual(caption, .loading(familyName: "Nemotron"))
+        XCTAssertEqual(caption.displayText, "loading Nemotron...")
+    }
+
+    func testOverlayEngineCaptionDictationReadyShowsEachFamilyName() {
+        let families: [(SettingsStore.SpeechModel, String)] = [
+            (.parakeetTDT, "Parakeet"),
+            (.parakeetRealtime, "Parakeet"),
+            (.nemotronStreaming, "Nemotron"),
+            (.whisperTiny, "Whisper"),
+            (.whisperLarge, "Whisper"),
+            (.appleSpeech, "Apple"),
+            (.appleSpeechAnalyzer, "Apple"),
+            (.cohereTranscribeSixBit, "Cohere"),
+            (.qwen3Asr, "Qwen"),
+        ]
+
+        for (model, familyName) in families {
+            XCTAssertEqual(
+                overlayEngineCaption(
+                    mode: .dictation,
+                    speechModel: model,
+                    isAsrReady: true,
+                    isLoadingModel: false,
+                    isDownloadingModel: false
+                ),
+                .ready(familyName: familyName),
+                "Ready caption for \(model.rawValue) should be \(familyName)"
+            )
+        }
+    }
+
+    func testOverlayEngineCaptionEditAndCommandIgnoreSpeechModel() {
+        XCTAssertEqual(
+            overlayEngineCaption(
+                mode: .edit,
+                speechModel: .nemotronOffline,
+                isAsrReady: true,
+                isLoadingModel: false,
+                isDownloadingModel: false
+            ),
+            .modeWord("Edit")
+        )
+        XCTAssertEqual(
+            overlayEngineCaption(
+                mode: .rewrite,
+                speechModel: .parakeetTDTv2,
+                isAsrReady: false,
+                isLoadingModel: true,
+                isDownloadingModel: false
+            ),
+            .modeWord("Edit")
+        )
+        XCTAssertEqual(
+            overlayEngineCaption(
+                mode: .write,
+                speechModel: .whisperTiny,
+                isAsrReady: true,
+                isLoadingModel: false,
+                isDownloadingModel: false
+            ),
+            .modeWord("Edit")
+        )
+        XCTAssertEqual(
+            overlayEngineCaption(
+                mode: .command,
+                speechModel: .parakeetTDTv2,
+                isAsrReady: false,
+                isLoadingModel: true,
+                isDownloadingModel: false
+            ),
+            .modeWord("Command")
+        )
+    }
+
+    func testOverlayEngineCaptionDictationDownloadingCountsAsNotReady() {
+        let caption = overlayEngineCaption(
+            mode: .dictation,
+            speechModel: .whisperBase,
+            isAsrReady: false,
+            isLoadingModel: false,
+            isDownloadingModel: true
+        )
+
+        XCTAssertEqual(caption, .loading(familyName: "Whisper"))
+        XCTAssertEqual(caption.displayText, "loading Whisper...")
+    }
+
+    func testOverlayEngineCaptionDictationNotReadyWithoutLoadOrDownloadShowsFamilyName() {
+        XCTAssertEqual(
+            overlayEngineCaption(
+                mode: .dictation,
+                speechModel: .parakeetTDTv2,
+                isAsrReady: false,
+                isLoadingModel: false,
+                isDownloadingModel: false
+            ),
+            .ready(familyName: "Parakeet")
+        )
+    }
+
     @MainActor
     func testBottomOverlayRapidStopStartStopDoesNotDropFinalHide() async {
         let previous = SettingsStore.shared.overlayClosingAnimationEnabled

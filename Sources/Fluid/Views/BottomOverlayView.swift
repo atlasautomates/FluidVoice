@@ -2441,7 +2441,7 @@ private struct DynamicPreviewHeightPreferenceKey: PreferenceKey {
 
 struct BottomOverlayView: View {
     @ObservedObject private var contentState = NotchContentState.shared
-    @ObservedObject private var appServices = AppServices.shared
+    @ObservedObject private var asr = AppServices.shared.asr
     @ObservedObject private var activeAppMonitor = ActiveAppMonitor.shared
     @ObservedObject private var historyStore = TranscriptionHistoryStore.shared
     @ObservedObject private var settings = SettingsStore.shared
@@ -2636,6 +2636,58 @@ struct BottomOverlayView: View {
         case .edit, .rewrite, .write: return "Edit"
         case .command: return "Command"
         }
+    }
+
+    private var overlayCaption: OverlayEngineCaption {
+        overlayEngineCaption(
+            mode: self.contentState.mode,
+            speechModel: self.settings.selectedSpeechModel,
+            isAsrReady: self.asr.isAsrReady,
+            isLoadingModel: self.asr.isLoadingModel,
+            isDownloadingModel: self.asr.isDownloadingModel
+        )
+    }
+
+    /// Small/medium overlay width is otherwise a fixed `containerWidth`. The
+    /// loading caption is wider than the old "Dictate" word; without growing,
+    /// the centered row overflows and the Drive grid paints over the app icon.
+    private var overlayFittedWidth: CGFloat {
+        if self.layout.usesFixedCanvas {
+            return self.layout.overlayWidth
+        }
+        guard self.layout.showsModeLabel else {
+            return self.layout.containerWidth
+        }
+        return max(self.layout.containerWidth, self.waveformRowFittedWidth)
+    }
+
+    private var waveformRowFittedWidth: CGFloat {
+        let spacing = self.layout.hPadding / 1.5
+        return self.layout.hPadding * 2
+            + self.layout.iconSize
+            + spacing
+            + self.layout.waveformWidth
+            + spacing
+            + self.captionSlotFittedWidth
+    }
+
+    private var captionSlotFittedWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: self.layout.modeFontSize, weight: .semibold)
+        let textWidth = (self.overlayCaption.displayText as NSString)
+            .size(withAttributes: [.font: font]).width
+        var width = textWidth
+        if case .loading = self.overlayCaption {
+            width += TwentyFirstDriveLoadingState.gridAndGapWidth
+        }
+        if self.showsSpokenSendIndicator {
+            switch self.overlayCaption {
+            case .ready, .modeWord:
+                width += 5 + self.spokenSendIndicatorSize
+            case .loading:
+                break
+            }
+        }
+        return ceil(width)
     }
 
     private var displayedAppIcon: NSImage? {

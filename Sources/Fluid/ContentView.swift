@@ -5029,12 +5029,52 @@ struct ContentView: View {
                     "Speech model shortcut switch cancelled: \(nextModel.displayName)",
                     source: "ContentView"
                 )
+                await self.restoreSpeechModelAfterFailedShortcutSwitch(
+                    previous: currentModel,
+                    attempted: nextModel
+                )
             } catch {
                 DebugLogger.shared.error(
                     "Speech model shortcut switch failed for \(nextModel.displayName): \(error.localizedDescription)",
                     source: "ContentView"
                 )
+                await self.restoreSpeechModelAfterFailedShortcutSwitch(
+                    previous: currentModel,
+                    attempted: nextModel
+                )
             }
+        }
+    }
+
+    private func restoreSpeechModelAfterFailedShortcutSwitch(
+        previous: SettingsStore.SpeechModel,
+        attempted: SettingsStore.SpeechModel
+    ) async {
+        let restored = SettingsStore.SpeechModel.selectionAfterFailedShortcutSwitch(
+            previous: previous,
+            attempted: attempted,
+            currentlySelected: self.settings.selectedSpeechModel
+        )
+        guard restored != self.settings.selectedSpeechModel else { return }
+
+        DebugLogger.shared.info(
+            "Restoring speech model to '\(restored.displayName)' after failed switch to '\(attempted.displayName)'",
+            source: "ContentView"
+        )
+        self.settings.selectedSpeechModel = restored
+        self.asr.resetTranscriptionProvider()
+        do {
+            try await self.asr.ensureAsrReady()
+        } catch is CancellationError {
+            DebugLogger.shared.info(
+                "Speech model restore cancelled: \(restored.displayName)",
+                source: "ContentView"
+            )
+        } catch {
+            DebugLogger.shared.error(
+                "Speech model restore failed for \(restored.displayName): \(error.localizedDescription)",
+                source: "ContentView"
+            )
         }
     }
 
