@@ -487,6 +487,15 @@ struct SettingsView: View {
                                     VStack(alignment: .leading, spacing: 16) {
                                         self.dictationShortcutPackages
                                             .settingsSearchTarget(.primaryDictationShortcuts)
+                                        self.settingsToggleRow(
+                                            title: "Use the mic key for FluidVoice",
+                                            description: "Remaps the keyboard's mic (dictation) key to F19 at launch, so macOS doesn't offer its own dictation. Set F19 as your dictation shortcut. Other key remaps are kept.",
+                                            errorMessage: self.settings.micKeyRemapErrorMessage,
+                                            isOn: Binding(
+                                                get: { SettingsStore.shared.micKeyRemapEnabled },
+                                                set: { SettingsStore.shared.micKeyRemapEnabled = $0 }
+                                            )
+                                        )
                                         self.shortcutGroupDivider
                                         self.shortcutGroup {
                                             self.shortcutRow(

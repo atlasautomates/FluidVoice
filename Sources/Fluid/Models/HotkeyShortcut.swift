@@ -29,10 +29,14 @@ struct HotkeyShortcut: Codable, Equatable {
             return modifierParts.joined(separator: " + ")
         }
 
-        var parts = Self.modifierDisplayParts(for: self.modifierFlags)
+        // macOS sets the fn flag on every F-key press, so an F19 shortcut would read "🌐 + F19".
+        let displayedFlags = Self.functionKeyNames[self.keyCode] == nil
+            ? self.modifierFlags
+            : self.modifierFlags.subtracting(.function)
+        var parts = Self.modifierDisplayParts(for: displayedFlags)
         parts.append(Self.keyCodeToString(self.keyCode) ?? "?")
 
-        if self.modifierFlags.isEmpty {
+        if displayedFlags.isEmpty {
             return parts.last ?? "Unknown"
         }
 
@@ -59,6 +63,7 @@ struct HotkeyShortcut: Codable, Equatable {
         case 124: return "Right"
         case 125: return "Down"
         case 126: return "Up"
+        case let code where Self.functionKeyNames[code] != nil: return Self.functionKeyNames[code]
         default: return self.characterForKeyCode(keyCode) ?? self.qwertyFallback[keyCode]
         }
     }
@@ -81,6 +86,13 @@ struct HotkeyShortcut: Codable, Equatable {
         }
         return parts
     }
+
+    /// F-keys have no printable character, so the layout lookup returns nothing for them.
+    static let functionKeyNames: [UInt16: String] = [
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8",
+        101: "F9", 109: "F10", 103: "F11", 111: "F12", 105: "F13", 107: "F14", 113: "F15",
+        106: "F16", 64: "F17", 79: "F18", 80: "F19", 90: "F20",
+    ]
 
     /// US QWERTY names used when TIS layout data is unavailable (e.g. emoji/CJK input sources).
     private static let qwertyFallback: [UInt16: String] = [

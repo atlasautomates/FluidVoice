@@ -5202,3 +5202,85 @@ extension HotkeyShortcutTests {
         XCTAssertTrue(safeChord.conflictsWith(HotkeyShortcut(keyCode: 59, modifierFlags: []), includingKeyboardModifierPrefixes: true))
     }
 }
+
+private final class FakeKeyMappingStore: KeyMappingStore {
+    var mappings: [MicKeyRemap.Mapping]
+    var writes = 0
+    var ignoresWrites = false
+
+    init(_ mappings: [MicKeyRemap.Mapping]) {
+        self.mappings = mappings
+    }
+
+    func read() throws -> [MicKeyRemap.Mapping] { self.mappings }
+
+    func write(_ mappings: [MicKeyRemap.Mapping]) throws {
+        self.writes += 1
+        if !self.ignoresWrites { self.mappings = mappings }
+    }
+}
+
+final class MicKeyRemapTests: XCTestCase {
+    private let solHyper = MicKeyRemap.Mapping(source: 0x7_0000_0039, destination: 0x7_0000_006D)
+
+    func testUsagesMatchTheHidutilMapping() {
+        XCTAssertEqual(MicKeyRemap.sourceUsage, 0xC000000CF)
+        XCTAssertEqual(MicKeyRemap.destinationUsage, 0x70000006E)
+    }
+
+    func testApplyKeepsOtherRemapsAndNeverDuplicates() throws {
+        let store = FakeKeyMappingStore([self.solHyper])
+        let service = MicKeyRemapService(store: store)
+        try service.sync(enabled: true)
+        try service.sync(enabled: true)
+        XCTAssertEqual(store.mappings, [self.solHyper, MicKeyRemap.entry])
+        XCTAssertEqual(store.writes, 1, "A second launch finds the entry and writes nothing")
+    }
+
+    func testApplyReplacesAnOlderMicKeyMapping() {
+        let stale = MicKeyRemap.Mapping(source: MicKeyRemap.sourceUsage, destination: 0x7_0000_006D)
+        XCTAssertEqual(MicKeyRemap.applying(to: [stale, self.solHyper]), [self.solHyper, MicKeyRemap.entry])
+    }
+
+    func testDisableRemovesOnlyThisEntry() throws {
+        let store = FakeKeyMappingStore([self.solHyper, MicKeyRemap.entry])
+        try MicKeyRemapService(store: store).sync(enabled: false)
+        XCTAssertEqual(store.mappings, [self.solHyper])
+    }
+
+    func testApplyThatDoesNotStickReportsFailure() {
+        let store = FakeKeyMappingStore([])
+        store.ignoresWrites = true
+        XCTAssertThrowsError(try MicKeyRemapService(store: store).sync(enabled: true)) { error in
+            XCTAssertEqual(error as? MicKeyRemapError, .notApplied)
+        }
+    }
+
+    func testParsesHidutilOutput() throws {
+        let output = """
+        (
+                {
+                HIDKeyboardModifierMappingDst = 30064771182;
+                HIDKeyboardModifierMappingSrc = 51539607759;
+            }
+        )
+        """
+        XCTAssertEqual(try MicKeyRemap.parse(hidutilOutput: output), [MicKeyRemap.entry])
+        XCTAssertEqual(try MicKeyRemap.parse(hidutilOutput: "(null)\n"), [])
+        XCTAssertThrowsError(try MicKeyRemap.parse(hidutilOutput: "garbage = ;"))
+    }
+
+    func testSetArgumentIsStrictJSON() throws {
+        let json = MicKeyRemap.setArgument(for: [self.solHyper, MicKeyRemap.entry])
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: [[String: UInt64]]])
+        XCTAssertEqual(decoded["UserKeyMapping"]?.last?[MicKeyRemap.sourceKey], 51539607759)
+        XCTAssertEqual(MicKeyRemap.setArgument(for: []), "{\"UserKeyMapping\":[]}")
+    }
+
+    func testF19ShortcutReadsF19NotGlobePlusBlank() {
+        let f19 = HotkeyShortcut(keyCode: 80, modifierFlags: [.function])
+        XCTAssertEqual(f19.displayString, "F19")
+        XCTAssertEqual(HotkeyShortcut(keyCode: 80, modifierFlags: [.function, .command]).displayString, "⌘ + F19")
+        XCTAssertEqual(HotkeyShortcut(keyCode: 0, modifierFlags: [.function]).displayString.hasPrefix("🌐"), true)
+    }
+}

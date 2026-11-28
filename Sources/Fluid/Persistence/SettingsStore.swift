@@ -43,6 +43,7 @@ final class SettingsStore: ObservableObject {
     private let keychain = KeychainService.shared
     private(set) var launchAtStartupEnabled = false
     private(set) var launchAtStartupErrorMessage: String?
+    private(set) var micKeyRemapErrorMessage: String?
     private(set) var launchAtStartupStatusMessage =
         "FluidVoice reflects the actual macOS login item state. Unsigned or development builds may fail to enable this."
 
@@ -2887,7 +2888,40 @@ final class SettingsStore: ObservableObject {
         DispatchQueue.main.async {
             NSApp.setActivationPolicy(dockVisible ? .regular : .accessory)
         }
+
+        // hidutil remaps do not survive a restart; re-apply the mic key one every launch.
+        if self.micKeyRemapEnabled {
+            self.syncMicKeyRemap(enabled: true)
+        }
         #endif
+    }
+
+    /// Mic (dictation) key -> F19, so the key reaches FluidVoice instead of macOS dictation.
+    var micKeyRemapEnabled: Bool {
+        get { self.defaults.object(forKey: Keys.micKeyRemapEnabled) as? Bool ?? true }
+        set {
+            guard newValue != self.micKeyRemapEnabled else { return }
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.micKeyRemapEnabled)
+            self.syncMicKeyRemap(enabled: newValue)
+        }
+    }
+
+    private func syncMicKeyRemap(enabled: Bool) {
+        MicKeyRemapService.shared.syncInBackground(enabled: enabled) { error in
+            let message = error.map { "Mic key remap \(enabled ? "failed" : "removal failed"): \($0.localizedDescription)" }
+            if let message {
+                DebugLogger.shared.error(message, source: "SettingsStore")
+            } else {
+                DebugLogger.shared.info("Mic key remap \(enabled ? "applied" : "removed")", source: "SettingsStore")
+            }
+            self.objectWillChange.send()
+            self.micKeyRemapErrorMessage = message
+            // Launch failures happen before any window is open, so the Settings row alone would go unseen.
+            if let message, enabled {
+                NotificationService.showMicKeyRemapFailure(error: message)
+            }
+        }
     }
 
     var showInDock: Bool {
@@ -6252,6 +6286,7 @@ private extension SettingsStore {
         static let visualizerNoiseThreshold = "VisualizerNoiseThreshold"
         static let launchAtStartup = "LaunchAtStartup"
         static let showInDock = "ShowInDock"
+        static let micKeyRemapEnabled = "MicKeyRemapEnabled"
         static let accentColorOption = "AccentColorOption"
         static let customAccentColorHex = "CustomAccentColorHex"
         static let themePreference = "ThemePreference"

@@ -9,6 +9,7 @@ enum NotificationService {
     enum Kind {
         static let aiProcessingFallback = "aiProcessingFallback"
         static let commandModeFailure = "commandModeFailure"
+        static let micKeyRemapFailure = "micKeyRemapFailure"
     }
 
     static func showAIProcessingFallback(error: String) {
@@ -35,6 +36,32 @@ enum NotificationService {
                     "Skipping AI fallback notification because notification permission is denied",
                     source: "NotificationService"
                 )
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    /// Not gated on the AI-failure preference: a broken remap means the mic key silently stops dictating.
+    static func showMicKeyRemapFailure(error: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            let deliver = {
+                let content = UNMutableNotificationContent()
+                content.title = "FluidVoice couldn't remap the mic key"
+                content.body = error
+                content.userInfo = [UserInfoKey.kind: Kind.micKeyRemapFailure]
+                center.add(UNNotificationRequest(identifier: Kind.micKeyRemapFailure, content: content, trigger: nil))
+            }
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                deliver()
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                    if granted { deliver() }
+                }
+            case .denied:
+                break
             @unknown default:
                 break
             }
