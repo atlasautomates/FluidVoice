@@ -1187,7 +1187,7 @@ final class GlobalHotkeyManager: NSObject {
         self.otherKeyPressedDuringModifier = true
     }
 
-    static func matchesSpeechModelSwitchShortcut(
+    nonisolated static func matchesSpeechModelSwitchShortcut(
         keyCode: UInt16,
         modifiers: NSEvent.ModifierFlags
     ) -> Bool {

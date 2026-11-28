@@ -5488,7 +5488,8 @@ final class SettingsStore: ObservableObject {
         /// which maps both Parakeet and Nemotron to NVIDIA.
         var overlayFamilyName: String {
             switch self {
-            case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime:
+            case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime,
+                 .fluidParakeetMini, .fluidParakeetPico, .fluidParakeetPro:
                 return "Parakeet"
             case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
                 return "Nemotron"
@@ -5498,7 +5499,7 @@ final class SettingsStore: ObservableObject {
                 return "Apple"
             case .cohereTranscribeSixBit:
                 return "Cohere"
-            case .qwen3Asr:
+            case .qwen3Asr, .qwen3Asr17B:
                 return "Qwen"
             }
         }

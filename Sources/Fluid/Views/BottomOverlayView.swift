@@ -2648,46 +2648,25 @@ struct BottomOverlayView: View {
         )
     }
 
-    /// Small/medium overlay width is otherwise a fixed `containerWidth`. The
-    /// loading caption is wider than the old "Dictate" word; without growing,
-    /// the centered row overflows and the Drive grid paints over the app icon.
-    private var overlayFittedWidth: CGFloat {
-        if self.layout.usesFixedCanvas {
-            return self.layout.overlayWidth
-        }
-        guard self.layout.showsModeLabel else {
-            return self.layout.containerWidth
-        }
-        return max(self.layout.containerWidth, self.waveformRowFittedWidth)
+    /// Dictation only: Edit and Command already name themselves in the mode
+    /// chip, and the pill has no room for a second line.
+    private var showsEngineTag: Bool {
+        self.layout.showsModeLabel && self.contentState.mode == .dictation
     }
 
-    private var waveformRowFittedWidth: CGFloat {
-        let spacing = self.layout.hPadding / 1.5
-        return self.layout.hPadding * 2
-            + self.layout.iconSize
-            + spacing
-            + self.layout.waveformWidth
-            + spacing
-            + self.captionSlotFittedWidth
-    }
-
-    private var captionSlotFittedWidth: CGFloat {
-        let font = NSFont.systemFont(ofSize: self.layout.modeFontSize, weight: .semibold)
-        let textWidth = (self.overlayCaption.displayText as NSString)
-            .size(withAttributes: [.font: font]).width
-        var width = textWidth
-        if case .loading = self.overlayCaption {
-            width += TwentyFirstDriveLoadingState.gridAndGapWidth
+    /// Top line inside the surface. Upstream's redesign gave the slot beside the
+    /// waveform to the prompt chip, so the engine name sits above the row instead.
+    private var engineTag: some View {
+        HStack(spacing: 0) {
+            RecordingOverlayCaptionSlot(
+                caption: self.overlayCaption,
+                color: self.modeColor.opacity(0.85),
+                fontSize: max(self.layout.modeFontSize - 1, 9),
+                reduceMotion: self.reduceMotion
+            )
+            Spacer(minLength: 0)
         }
-        if self.showsSpokenSendIndicator {
-            switch self.overlayCaption {
-            case .ready, .modeWord:
-                width += 5 + self.spokenSendIndicatorSize
-            case .loading:
-                break
-            }
-        }
-        return ceil(width)
+        .frame(maxWidth: self.previewMaxWidth, alignment: .leading)
     }
 
     private var displayedAppIcon: NSImage? {
@@ -3414,8 +3393,9 @@ struct BottomOverlayView: View {
 
     private var targetAppIconView: some View {
         let appIcon = self.displayedAppIcon
-        let showModelLoading = self.contentState.isBottomOverlayPresented && self.layout.showsModeLabel && !self.appServices.asr.isAsrReady &&
-            (self.appServices.asr.isLoadingModel || self.appServices.asr.isDownloadingModel)
+        // The engine tag carries its own loader; a second spinner here reads as the target app loading.
+        let showModelLoading = self.contentState.isBottomOverlayPresented && self.layout.showsModeLabel && !self.showsEngineTag &&
+            !self.asr.isAsrReady && (self.asr.isLoadingModel || self.asr.isDownloadingModel)
         return VStack(spacing: 2) {
             if showModelLoading {
                 ProgressView()
@@ -3540,6 +3520,10 @@ struct BottomOverlayView: View {
             }
 
             VStack(spacing: self.layout.vPadding / 2) {
+                if self.showsEngineTag {
+                    self.engineTag
+                }
+
                 if self.shouldReservePreviewArea {
                     if self.layout.usesFixedCanvas {
                         // Transcription text area (fixed-height in large mode)
@@ -3770,6 +3754,9 @@ struct BottomOverlayView: View {
         }
         .onChange(of: self.contentState.isProcessing) { _, processing in
             if processing { self.collapseCompactImmediately() }
+        }
+        .onChange(of: self.overlayCaption) { _, _ in
+            BottomOverlayWindowController.shared.refreshSizeForContent()
         }
         .onChange(of: self.settings.overlaySize) { _, _ in
             self.collapseCompactImmediately()
