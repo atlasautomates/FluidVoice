@@ -5484,6 +5484,26 @@ final class SettingsStore: ObservableObject {
             }
         }
 
+        /// Short family name for the recording overlay. Distinct from `brandName`,
+        /// which maps both Parakeet and Nemotron to NVIDIA.
+        var overlayFamilyName: String {
+            switch self {
+            case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime,
+                 .fluidParakeetMini, .fluidParakeetPico, .fluidParakeetPro:
+                return "Parakeet"
+            case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
+                return "Nemotron"
+            case .whisperTiny, .whisperBase, .whisperSmall, .whisperMedium, .whisperLargeTurbo, .whisperLarge:
+                return "Whisper"
+            case .appleSpeech, .appleSpeechAnalyzer:
+                return "Apple"
+            case .cohereTranscribeSixBit:
+                return "Cohere"
+            case .qwen3Asr, .qwen3Asr17B:
+                return "Qwen"
+            }
+        }
+
         var languageSupport: String {
             switch self {
             case .parakeetTDT, .parakeetTDTv2, .fluidParakeetMini, .fluidParakeetPico, .fluidParakeetPro: return self.parakeetDescriptor?.languageSupport ?? "English Only"
@@ -5657,6 +5677,28 @@ final class SettingsStore: ObservableObject {
         /// Default model for the current architecture
         static var defaultModel: SpeechModel {
             CPUArchitecture.isAppleSilicon ? .parakeetTDT : .whisperBase
+        }
+
+        /// Pair used by the recording-overlay shortcut: fastest English transcription and
+        /// higher-accuracy multilingual transcription (including Japanese).
+        var recordingShortcutToggleTarget: SpeechModel {
+            switch self {
+            case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
+                return .parakeetTDTv2
+            default:
+                return .nemotronOffline
+            }
+        }
+
+        /// After a shortcut switch to `attempted` fails or is cancelled, keep the overlay
+        /// honest: revert to `previous` only if that attempted model is still selected.
+        /// A later Option-Space (or settings change) already moved on, so leave it.
+        static func selectionAfterFailedShortcutSwitch(
+            previous: SpeechModel,
+            attempted: SpeechModel,
+            currentlySelected: SpeechModel
+        ) -> SpeechModel {
+            currentlySelected == attempted ? previous : currentlySelected
         }
 
         // MARK: - UI Card Metadata

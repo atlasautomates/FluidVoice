@@ -2441,7 +2441,7 @@ private struct DynamicPreviewHeightPreferenceKey: PreferenceKey {
 
 struct BottomOverlayView: View {
     @ObservedObject private var contentState = NotchContentState.shared
-    @ObservedObject private var appServices = AppServices.shared
+    @ObservedObject private var asr = AppServices.shared.asr
     @ObservedObject private var activeAppMonitor = ActiveAppMonitor.shared
     @ObservedObject private var historyStore = TranscriptionHistoryStore.shared
     @ObservedObject private var settings = SettingsStore.shared
@@ -2636,6 +2636,37 @@ struct BottomOverlayView: View {
         case .edit, .rewrite, .write: return "Edit"
         case .command: return "Command"
         }
+    }
+
+    private var overlayCaption: OverlayEngineCaption {
+        overlayEngineCaption(
+            mode: self.contentState.mode,
+            speechModel: self.settings.selectedSpeechModel,
+            isAsrReady: self.asr.isAsrReady,
+            isLoadingModel: self.asr.isLoadingModel,
+            isDownloadingModel: self.asr.isDownloadingModel
+        )
+    }
+
+    /// Dictation only: Edit and Command already name themselves in the mode
+    /// chip, and the pill has no room for a second line.
+    private var showsEngineTag: Bool {
+        self.layout.showsModeLabel && self.contentState.mode == .dictation
+    }
+
+    /// Top line inside the surface. Upstream's redesign gave the slot beside the
+    /// waveform to the prompt chip, so the engine name sits above the row instead.
+    private var engineTag: some View {
+        HStack(spacing: 0) {
+            RecordingOverlayCaptionSlot(
+                caption: self.overlayCaption,
+                color: self.modeColor.opacity(0.85),
+                fontSize: max(self.layout.modeFontSize - 1, 9),
+                reduceMotion: self.reduceMotion
+            )
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: self.previewMaxWidth, alignment: .leading)
     }
 
     private var displayedAppIcon: NSImage? {
@@ -3362,8 +3393,9 @@ struct BottomOverlayView: View {
 
     private var targetAppIconView: some View {
         let appIcon = self.displayedAppIcon
-        let showModelLoading = self.contentState.isBottomOverlayPresented && self.layout.showsModeLabel && !self.appServices.asr.isAsrReady &&
-            (self.appServices.asr.isLoadingModel || self.appServices.asr.isDownloadingModel)
+        // The engine tag carries its own loader; a second spinner here reads as the target app loading.
+        let showModelLoading = self.contentState.isBottomOverlayPresented && self.layout.showsModeLabel && !self.showsEngineTag &&
+            !self.asr.isAsrReady && (self.asr.isLoadingModel || self.asr.isDownloadingModel)
         return VStack(spacing: 2) {
             if showModelLoading {
                 ProgressView()
@@ -3488,6 +3520,10 @@ struct BottomOverlayView: View {
             }
 
             VStack(spacing: self.layout.vPadding / 2) {
+                if self.showsEngineTag {
+                    self.engineTag
+                }
+
                 if self.shouldReservePreviewArea {
                     if self.layout.usesFixedCanvas {
                         // Transcription text area (fixed-height in large mode)
@@ -3718,6 +3754,9 @@ struct BottomOverlayView: View {
         }
         .onChange(of: self.contentState.isProcessing) { _, processing in
             if processing { self.collapseCompactImmediately() }
+        }
+        .onChange(of: self.overlayCaption) { _, _ in
+            BottomOverlayWindowController.shared.refreshSizeForContent()
         }
         .onChange(of: self.settings.overlaySize) { _, _ in
             self.collapseCompactImmediately()

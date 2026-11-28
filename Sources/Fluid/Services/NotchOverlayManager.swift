@@ -78,6 +78,10 @@ final class NotchOverlayManager {
         self.state == .visible
     }
 
+    var isRecordingOverlayPresented: Bool {
+        self.isBottomOverlayVisible || self.state == .showing || self.state == .visible
+    }
+
     // Callbacks for command output interaction
     var onCommandOutputDismiss: (() -> Void)?
     var onCommandFollowUp: ((String) async -> Bool)?
